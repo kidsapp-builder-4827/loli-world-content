@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لوحة محتوى عالم لولي</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#fff8e1;margin:0;color:#4e342e;font-size:18px}
+header{background:#ffca28;padding:14px 16px;font-size:22px;font-weight:800;position:sticky;top:0;z-index:5}
+main{padding:12px;max-width:760px;margin:auto}
+button{font:inherit;border:0;border-radius:14px;padding:12px 16px;background:#29b6f6;color:#fff;font-weight:700;margin:4px 0}
+button.g{background:#66bb6a}button.r{background:#ef5350}button.y{background:#bdbdbd;color:#333}button.o{background:#ffa726}
+button.big{width:100%;font-size:20px;padding:15px}
+input,textarea,select{font:inherit;width:100%;padding:10px;border:2px solid #ffd54f;border-radius:12px;background:#fff;margin:4px 0}
+textarea{min-height:90px}
+label{font-weight:700;display:block;margin-top:10px}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tabs button{flex:1;background:#ffe082;color:#4e342e;padding:10px 4px;margin:0}
+.tabs button.on{background:#ff8f00;color:#fff}
+.card{background:#fff;border-radius:16px;padding:12px;margin:10px 0;box-shadow:0 2px 6px #0002}
+.card.off{opacity:.55}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.row button{flex:1;min-width:80px;padding:9px 6px;font-size:16px}
+.badge{display:inline-block;background:#ffe0b2;border-radius:10px;padding:2px 8px;font-size:14px;margin:2px}
+.msg{padding:10px;border-radius:12px;margin:8px 0;font-weight:700}
+.ok{background:#c8e6c9}.err{background:#ffcdd2}.info{background:#e1f5fe}
+.small{font-size:14px;color:#6d4c41}
+pre{background:#fff;border:1px solid #ddd;border-radius:10px;padding:8px;max-height:260px;overflow:auto;direction:ltr;text-align:left;font-size:12px;white-space:pre-wrap}
+.page{border:2px dashed #ffd54f;border-radius:12px;padding:8px;margin:8px 0}
+</style>
+</head>
+<body>
+<header>🐝 لوحة محتوى عالم لولي</header>
+<main id="app"></main>
+<script>
+"use strict";
+const OWNER = "kidsapp-builder-4827", REPO = "loli-world-content", BR = "main";
+const API = `https://api.github.com/repos/${OWNER}/${REPO}/contents/`;
+const RAW = `https://raw.githubusercontent.com/${OWNER}/${REPO}/${BR}/`;
+const SUBJECTS = {science:"علوم", life:"مهارات الحياة", arabic:"حروف عربية", english:"إنجليزي", logic:"منطق وألغاز", math:"أرقام", religion:"قيم دينية"};
+const GAMES = {g_honey:"اجمع العسل", g_whack:"امسك النحلة", g_count:"عدّ معي", g_simon:"لولي تقول", g_mem:"لعبة الذاكرة", g_pop:"فرقعة البالونات", g_odd:"اكتشف المختلف", g_order:"رتّب الأحداث", g_chest:"صندوق المفاجآت", g_magic:"لولي السحرية", g_ar:"ألعاب الحروف", g_math:"ألعاب الأرقام", g_sci:"اسأل العلماء", g_en:"كلمات إنجليزية", g_life:"مهارات الحياة", g_logic:"ألوان وأشكال وألغاز", g_rel:"قيمنا الجميلة"};
+const $ = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstChild; };
+const el = (tag, props = {}, kids = []) => { const e = document.createElement(tag); Object.assign(e, props); for (const k of [].concat(kids)) e.append(k); return e; };
+const root = document.getElementById("app");
+
+let token = localStorage.getItem("loli_admin_token") || "";
+let files = {}; // name -> {data, sha}
+let tab = "stories", note = null, editing = null, busy = false;
+
+// ---- same text rules as the app (spokenText / spokenKey) ----
+const EMOJI = /[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\uFE0F\u200D]/gu;
+const spokenText = (t) => t.replace(EMOJI, "").replace(/\s+/g, " ").trim();
+async function sha1hex(s) {
+  const b = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+const spokenKey = async (t) => "v_" + (await sha1hex(spokenText(t))).slice(0, 10);
+const G = /\{([^{}|]*)\|([^{}|]*)\}/g;
+const pers = (t, name, fem) => t.replace(G, (m, a, b) => (fem ? b : a)).replaceAll("{n}", name);
+const generic = (t, fem) => pers(t.replaceAll("يا {n}", fem ? "يا بطلة" : "يا بطل"), fem ? "البطلة" : "البطل", fem);
+const speak = (t) => t.replaceAll("لولي", "لُولِي").replaceAll("خلوده", "خُلودَة");
+
+// ---- GitHub I/O ----
+const b64e = (s) => { const u = new TextEncoder().encode(s); let b = ""; for (let i = 0; i < u.length; i += 8192) b += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(b); };
+const b64d = (c) => new TextDecoder().decode(Uint8Array.from(atob(c.replace(/\s/g, "")), (x) => x.charCodeAt(0)));
+async function gh(path, opts = {}) {
+  const r = await fetch(API + path + (opts.method ? "" : `?ref=${BR}&t=${Date.now()}`), {
+    ...opts,
+    headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", ...(opts.headers || {}) },
+  });
+  if (r.status === 404) return null;
+  if (!r.ok) { const e = new Error("http " + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+async function load(name, fallback) {
+  const j = await gh(`packs/${name}.json`);
+  files[name] = j ? { data: JSON.parse(b64d(j.content)), sha: j.sha } : { data: fallback, sha: null };
+}
+async function loadAll() {
+  await load("stories", { version: 1, stories: [] });
+  await load("riddles", { riddles: [] });
+  await load("weekly", { weekly: [] });
+  for (const [n, k] of [["stories", "stories_off"], ["riddles", "riddles_off"], ["weekly", "weekly_off"]]) {
+    const d = files[n].data; const main = n; if (!d[k]) d[k] = []; if (!d[main]) d[main] = [];
+  }
+}
+async function put(name, msg) {
+  const f = files[name];
+  const body = { message: msg, content: b64e(JSON.stringify(f.data, null, 1)), branch: BR };
+  if (f.sha) body.sha = f.sha;
+  const j = await gh(`packs/${name}.json`, { method: "PUT", body: JSON.stringify(body) });
+  f.sha = j.content.sha;
+}
+async function save(name, msg) {
+  try {
+    await put(name, msg);
+    await writeVoiceList();
+    note = { c: "ok", t: "تم الحفظ ✅ . في التطبيق: ولي الأمر ← المحتوى ← تحديث المحتوى الآن. قد يتأخر ظهوره حتى 5 دقائق." };
+  } catch (e) {
+    if (e.status === 409 || e.status === 422) { await loadAll(); note = { c: "err", t: "تم تعديل الملف من مكان آخر. حمّلنا آخر نسخة، أعد المحاولة." }; }
+    else if (e.status === 401 || e.status === 403) note = { c: "err", t: "التوكن غير صالح أو انتهى. سجّل الخروج وأدخل توكن جديد." };
+    else note = { c: "err", t: "تعذر الحفظ (" + e.message + ")" };
+  }
+}
+
+// ---- voice list ----
+async function voiceItems() {
+  const out = []; // {file, text, from}
+  const add = (file, text, from) => out.push({ file, text, from });
+  for (const s of files.stories.data.stories) {
+    if (!s.voice) continue;
+    for (const p of s.pages) {
+      if (!p.a) continue;
+      add(p.a, speak(pers(p.t, "خالد", false)), "قصة: " + s.title);
+      if (p.t.includes("{")) { add(p.a + "_b", speak(generic(p.t, false)), "قصة: " + s.title); add(p.a + "_g", speak(generic(p.t, true)), "قصة: " + s.title); }
+    }
+    if (s.quiz) {
+      const q = s.quiz.q;
+      add(await spokenKey(pers(q, "خالد", false)), spokenText(pers(q, "خالد", false)), "سؤال: " + s.title);
+      if (q.includes("{")) { add(await spokenKey(pers(q, "صديقنا", false)), spokenText(pers(q, "صديقنا", false)), "سؤال: " + s.title); add(await spokenKey(pers(q, "صديقتنا", true)), spokenText(pers(q, "صديقتنا", true)), "سؤال: " + s.title); }
+    }
+  }
+  for (const r of files.riddles.data.riddles) if (r.voice) add(await spokenKey(r.q), spokenText(r.q), "لغز");
+  const seen = new Set();
+  return out.filter((x) => !seen.has(x.file) && seen.add(x.file));
+}
+async function writeVoiceList() {
+  const items = await voiceItems();
+  const body = JSON.stringify({ updated: new Date().toISOString(), clips: items.map(({ file, text }) => ({ file, text, lang: "ar" })) }, null, 1);
+  const cur = await gh("packs/voice_needed.json");
+  const b = { message: "voice list", content: b64e(body), branch: BR };
+  if (cur) b.sha = cur.sha;
+  await gh("packs/voice_needed.json", { method: "PUT", body: JSON.stringify(b) });
+}
+async function exists(file) {
+  try { const r = await fetch(RAW + "audio/" + file + ".mp3?t=" + Date.now(), { method: "HEAD" }); return r.ok; } catch (_) { return false; }
+}
+
+// ---- views ----
+function render() {
+  root.replaceChildren();
+  if (!token) return login();
+  root.append(el("button", { className: "y", textContent: "تسجيل الخروج", onclick: () => { localStorage.removeItem("loli_admin_token"); token = ""; files = {}; render(); } }));
+  if (note) root.append(el("div", { className: "msg " + note.c, textContent: note.t }));
+  if (editing) return editing.kind === "story" ? storyForm() : editing.kind === "riddle" ? riddleForm() : weeklyForm();
+  const tabs = el("div", { className: "tabs" });
+  for (const [k, t] of [["stories", "قصص"], ["riddles", "ألغاز"], ["weekly", "تحديات"], ["voice", "أصوات"]]) {
+    tabs.append(el("button", { className: tab === k ? "on" : "", textContent: t, onclick: () => { tab = k; note = null; render(); } }));
+  }
+  root.append(tabs);
+  if (!files.stories) { root.append(el("div", { className: "msg info", textContent: "جارٍ التحميل..." })); loadAll().then(render).catch(authFail); return; }
+  if (tab === "stories") storiesView(); else if (tab === "riddles") riddlesView(); else if (tab === "weekly") weeklyView(); else voiceView();
+}
+function authFail(e) {
+  note = { c: "err", t: e.status === 401 || e.status === 403 ? "التوكن غير صالح أو انتهى. سجّل الخروج وأدخل توكن جديد." : "تعذر التحميل. تأكد من الإنترنت." };
+  files = {}; render();
+}
+function login() {
+  const inp = el("input", { type: "password", placeholder: "الصق التوكن هنا", autocomplete: "off" });
+  root.append(
+    el("div", { className: "card" }, [
+      el("p", { textContent: "أول مرة فقط: افتح رابط التوكن الذي وصلك من لولي، انسخ التوكن، والصقه هنا. يُحفظ في هذا المتصفح على هذا الهاتف فقط، ولا يوجد داخل هذه الصفحة." }),
+      inp,
+      el("button", { className: "g big", textContent: "دخول", onclick: async () => {
+        token = inp.value.trim();
+        try {
+          const r = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}`, { headers: { Authorization: "Bearer " + token } });
+          if (!r.ok) throw 0;
+          localStorage.setItem("loli_admin_token", token); note = null; render();
+        } catch (_) { token = ""; note = { c: "err", t: "التوكن غير صحيح" }; render(); }
+      } }),
+    ]),
+  );
+  if (note) root.append(el("div", { className: "msg " + note.c, textContent: note.t }));
+}
+function itemCard(title, sub, isOff, hasVoice, actions) {
+  const c = el("div", { className: "card" + (isOff ? " off" : "") });
+  c.append(el("div", { style: "font-weight:800", textContent: title }));
+  if (sub) c.append(el("div", { className: "small", textContent: sub }));
+  const b = el("div"); b.append(el("span", { className: "badge", textContent: isOff ? "⏸️ مطفأ" : "✅ شغّال" }));
+  if (hasVoice) b.append(el("span", { className: "badge", textContent: "🎙️ يحتاج صوت" }));
+  c.append(b);
+  const r = el("div", { className: "row" }); for (const a of actions) r.append(a); c.append(r);
+  return c;
+}
+const btn = (t, cls, fn) => el("button", { className: cls, textContent: t, onclick: fn });
+async function guarded(fn) { if (busy) return; busy = true; try { await fn(); } finally { busy = false; render(); } }
+
+function move(list, other, i, name, msg) {
+  guarded(async () => { const [x] = list.splice(i, 1); other.push(x); await save(name, msg); });
+}
+function del(list, i, name, label) {
+  if (!confirm("حذف «" + label + "» نهائياً؟")) return;
+  guarded(async () => { list.splice(i, 1); await save(name, "delete"); });
+}
+
+function storiesView() {
+  const d = files.stories.data;
+  root.append(btn("➕ قصة جديدة", "g big", () => { editing = { kind: "story", off: false, i: -1, s: { title: "", emoji: "📖", subject: "life", pages: [{ t: "", s: "📖" }], voice: true } }; note = null; render(); }));
+  root.append(el("p", { className: "small", textContent: "القصص الست الأولى المدمجة في التطبيق لا تظهر هنا. يمكن إخفاؤها من التطبيق (ولي الأمر ← المحتوى)." }));
+  const show = (list, off, other, name) => list.forEach((s, i) => root.append(itemCard((s.emoji || "📖") + " " + s.title, s.pages.length + " صفحات", off, !!s.voice, [
+    btn("تعديل", "", () => { editing = { kind: "story", off, i, s: JSON.parse(JSON.stringify(s)) }; note = null; render(); }),
+    btn(off ? "تشغيل" : "إيقاف", off ? "g" : "o", () => move(list, other, i, name, off ? "on" : "off")),
+    btn("حذف", "r", () => del(list, i, name, s.title)),
+  ])));
+  show(d.stories, false, d.stories_off, "stories");
+  show(d.stories_off, true, d.stories, "stories");
+}
+function storyForm() {
+  const e = editing, s = e.s;
+  const f = el("div", { className: "card" });
+  const title = el("input", { value: s.title, placeholder: "عنوان القصة" });
+  const emoji = el("input", { value: s.emoji || "📖", style: "width:90px" });
+  const subj = el("select"); for (const [k, v] of Object.entries(SUBJECTS)) subj.append(el("option", { value: k, textContent: v, selected: k === s.subject }));
+  f.append(el("label", { textContent: "العنوان" }), title, el("label", { textContent: "رمز القصة (إيموجي)" }), emoji, el("label", { textContent: "المادة" }), subj);
+  f.append(el("div", { className: "small", textContent: "لكتابة اسم الطفل داخل النص اضغط «إدراج اسم الطفل». لصيغة الولد والبنت: {يحب|تحب}" }));
+  const pagesBox = el("div"); let focus = null;
+  const pageEls = [];
+  const drawPages = () => {
+    pagesBox.replaceChildren(); pageEls.length = 0;
+    s.pages.forEach((p, i) => {
+      const ta = el("textarea", { value: p.t, placeholder: "نص الصفحة " + (i + 1) });
+      ta.onfocus = () => (focus = ta); ta.oninput = () => (p.t = ta.value);
+      const sc = el("input", { value: p.s || "📖", style: "width:130px", placeholder: "رسم الصفحة" }); sc.oninput = () => (p.s = sc.value);
+      pageEls.push(ta);
+      pagesBox.append(el("div", { className: "page" }, [el("b", { textContent: "صفحة " + (i + 1) }), ta, el("span", { className: "small", textContent: "رسم الصفحة (إيموجي): " }), sc, btn("حذف الصفحة", "r", () => { if (s.pages.length > 1) { s.pages.splice(i, 1); drawPages(); } })]));
+    });
+  };
+  drawPages();
+  f.append(pagesBox,
+    btn("➕ صفحة", "", () => { s.pages.push({ t: "", s: "📖" }); drawPages(); }),
+    btn("إدراج اسم الطفل {n}", "o", () => { const t = focus || pageEls[0]; const a = t.selectionStart ?? t.value.length; t.setRangeText("{n}", a, t.selectionEnd ?? a, "end"); t.dispatchEvent(new Event("input")); }));
+  const hasQ = el("input", { type: "checkbox", checked: !!s.quiz, style: "width:auto" });
+  const qBox = el("div");
+  const q = s.quiz || { q: "", o: ["", "", ""], a: 0 };
+  const qq = el("input", { value: q.q, placeholder: "السؤال" });
+  const os = [0, 1, 2].map((i) => el("input", { value: q.o[i] || "", placeholder: i === 0 ? "الإجابة الصحيحة" : "إجابة خاطئة" }));
+  qBox.append(qq, ...os);
+  f.append(el("label", {}, [hasQ, " إضافة سؤال في نهاية القصة"]), qBox);
+  const voice = el("input", { type: "checkbox", checked: !!s.voice, style: "width:auto" });
+  f.append(el("label", {}, [voice, " 🎙️ يحتاج صوتاً مسجلاً (يظهر في قائمة الأصوات)"]));
+  f.append(btn("💾 حفظ", "g big", () => guarded(async () => {
+    const st = { ...s, title: title.value.trim(), emoji: emoji.value.trim() || "📖", subject: subj.value, type: "edu", tags: s.tags || [] };
+    st.pages = s.pages.map((p) => ({ t: p.t.trim(), s: (p.s || "📖").trim() })).filter((p) => p.t);
+    if (!st.title || !st.pages.length) { note = { c: "err", t: "اكتب العنوان ونص صفحة واحدة على الأقل" }; return; }
+    if (hasQ.checked) {
+      const o = os.map((x) => x.value.trim());
+      if (!qq.value.trim() || o.some((x) => !x)) { note = { c: "err", t: "أكمل السؤال والإجابات الثلاث أو ألغِ السؤال" }; return; }
+      st.quiz = { q: qq.value.trim(), o, a: 0 };
+    } else delete st.quiz;
+    st.voice = voice.checked;
+    if (!st.id) st.id = "u" + Date.now().toString(36);
+    const old = e.i >= 0 ? (e.off ? files.stories.data.stories_off : files.stories.data.stories)[e.i] : null;
+    for (let i = 0; i < st.pages.length; i++) {
+      const o = old && old.pages[i];
+      st.pages[i].a = o && o.t === st.pages[i].t && o.a ? o.a : `${st.id}_${i}_${(await sha1hex(st.pages[i].t)).slice(0, 4)}`;
+    }
+    const list = e.off ? files.stories.data.stories_off : files.stories.data.stories;
+    if (e.i >= 0) list[e.i] = st; else list.push(st);
+    await save("stories", "story: " + st.id);
+    if (note && note.c === "ok") editing = null;
+  })), btn("إلغاء", "y big", () => { editing = null; note = null; render(); }));
+  root.append(f);
+}
+
+function riddlesView() {
+  const d = files.riddles.data;
+  root.append(btn("➕ لغز جديد", "g big", () => { editing = { kind: "riddle", off: false, i: -1, r: { q: "", a: "", voice: true } }; note = null; render(); }));
+  const show = (list, off, other) => list.forEach((r, i) => root.append(itemCard(r.q, "الجواب: " + r.a, off, !!r.voice, [
+    btn("تعديل", "", () => { editing = { kind: "riddle", off, i, r: { ...r } }; note = null; render(); }),
+    btn(off ? "تشغيل" : "إيقاف", off ? "g" : "o", () => move(list, other, i, "riddles", off ? "on" : "off")),
+    btn("حذف", "r", () => del(list, i, "riddles", r.q)),
+  ])));
+  show(d.riddles, false, d.riddles_off); show(d.riddles_off, true, d.riddles);
+}
+function riddleForm() {
+  const e = editing, r = e.r;
+  const q = el("textarea", { value: r.q, placeholder: "نص اللغز، مثل: أنا ... من أنا؟" });
+  const a = el("input", { value: r.a, placeholder: "الجواب (كلمة واحدة)" });
+  const voice = el("input", { type: "checkbox", checked: !!r.voice, style: "width:auto" });
+  root.append(el("div", { className: "card" }, [el("label", { textContent: "اللغز" }), q, el("label", { textContent: "الجواب" }), a,
+    el("label", {}, [voice, " 🎙️ يحتاج صوتاً مسجلاً"]),
+    btn("💾 حفظ", "g big", () => guarded(async () => {
+      if (!q.value.trim() || !a.value.trim()) { note = { c: "err", t: "اكتب اللغز وجوابه" }; return; }
+      const x = { q: q.value.trim(), a: a.value.trim(), voice: voice.checked };
+      const list = e.off ? files.riddles.data.riddles_off : files.riddles.data.riddles;
+      if (e.i >= 0) list[e.i] = x; else list.push(x);
+      await save("riddles", "riddle"); if (note && note.c === "ok") editing = null;
+    })), btn("إلغاء", "y big", () => { editing = null; note = null; render(); })]));
+}
+
+function weeklyView() {
+  const d = files.weekly.data;
+  root.append(btn("➕ تحدٍّ جديد", "g big", () => { editing = { kind: "weekly", off: false, i: -1, w: { g: "g_honey", n: 3, e: "🍯", t: "" } }; note = null; render(); }));
+  const show = (list, off, other) => list.forEach((w, i) => root.append(itemCard((w.e || "⭐") + " " + w.t, GAMES[w.g] || w.g, off, false, [
+    btn("تعديل", "", () => { editing = { kind: "weekly", off, i, w: { ...w } }; note = null; render(); }),
+    btn(off ? "تشغيل" : "إيقاف", off ? "g" : "o", () => move(list, other, i, "weekly", off ? "on" : "off")),
+    btn("حذف", "r", () => del(list, i, "weekly", w.t)),
+  ])));
+  show(d.weekly, false, d.weekly_off); show(d.weekly_off, true, d.weekly);
+}
+function weeklyForm() {
+  const e = editing, w = e.w;
+  const g = el("select"); for (const [k, v] of Object.entries(GAMES)) g.append(el("option", { value: k, textContent: v, selected: k === w.g }));
+  const n = el("input", { type: "number", min: 1, max: 20, value: w.n });
+  const em = el("input", { value: w.e || "⭐", style: "width:90px" });
+  const t = el("input", { value: w.t, placeholder: "نص التحدي (اتركه فارغاً لنص تلقائي)" });
+  root.append(el("div", { className: "card" }, [el("label", { textContent: "اللعبة" }), g, el("label", { textContent: "عدد المرات" }), n, el("label", { textContent: "الرمز" }), em, el("label", { textContent: "النص" }), t,
+    btn("💾 حفظ", "g big", () => guarded(async () => {
+      const k = Math.max(1, Math.min(20, parseInt(n.value, 10) || 1));
+      const x = { g: g.value, n: k, e: em.value.trim() || "⭐", t: t.value.trim() || `العب «${GAMES[g.value]}» ${k} مرات` };
+      const list = e.off ? files.weekly.data.weekly_off : files.weekly.data.weekly;
+      if (e.i >= 0) list[e.i] = x; else list.push(x);
+      await save("weekly", "weekly"); if (note && note.c === "ok") editing = null;
+    })), btn("إلغاء", "y big", () => { editing = null; note = null; render(); })]));
+}
+
+function voiceView() {
+  root.append(el("div", { className: "msg info", textContent: "هنا الأصوات التي تنتظر التسجيل. اضغط «فحص» لنعرف ما سُجّل وما لم يُسجّل. لولي تسجّل المطلوب بعد أن تحفظ العناصر." }));
+  const out = el("div");
+  root.append(btn("🔎 فحص", "big", async () => {
+    out.replaceChildren(el("div", { className: "msg info", textContent: "جارٍ الفحص..." }));
+    const items = await voiceItems(); const miss = [];
+    const rows = [];
+    for (const it of items) { const ok = await exists(it.file); if (!ok) miss.push(it); rows.push((ok ? "✅ " : "⏳ ") + it.from + " : " + it.text.slice(0, 40)); }
+    out.replaceChildren(el("div", { className: "msg " + (miss.length ? "info" : "ok"), textContent: miss.length ? `ينتظر التسجيل: ${miss.length} من ${items.length}` : `كل الأصوات جاهزة (${items.length})` }),
+      el("pre", { textContent: rows.join("\n") }),
+      btn("نسخ قائمة المطلوب (JSON)", "g", async () => { await navigator.clipboard.writeText(JSON.stringify(miss.map(({ file, text }) => ({ file, text })), null, 1)); alert("تم النسخ"); }));
+  }), out);
+  root.append(el("p", { className: "small", textContent: "القائمة تُحفظ تلقائياً أيضاً في الملف packs/voice_needed.json في مستودع المحتوى." }));
+}
+render();
+</script>
+</body>
+</html>
