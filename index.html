@@ -59,7 +59,7 @@ const spokenKey = async (t) => "v_" + (await sha1hex(spokenText(t))).slice(0, 10
 const G = /\{([^{}|]*)\|([^{}|]*)\}/g;
 const pers = (t, name, fem) => t.replace(G, (m, a, b) => (fem ? b : a)).replaceAll("{n}", name);
 const generic = (t, fem) => pers(t.replaceAll("يا {n}", fem ? "يا بطلة" : "يا بطل"), fem ? "البطلة" : "البطل", fem);
-const speak = (t) => t.replaceAll("لولي", "لُولِي").replaceAll("خلوده", "خُلودَة");
+const speak = (t) => t.replaceAll("لولي", "لُولِي");
 
 // ---- GitHub I/O ----
 const b64e = (s) => { const u = new TextEncoder().encode(s); let b = ""; for (let i = 0; i < u.length; i += 8192) b += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(b); };
