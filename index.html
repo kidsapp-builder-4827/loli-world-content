@@ -161,6 +161,7 @@ function login() {
   root.append(
     el("div", { className: "card" }, [
       el("p", { textContent: "أول مرة فقط: افتح رابط التوكن الذي وصلك من لولي، انسخ التوكن، والصقه هنا. يُحفظ في هذا المتصفح على هذا الهاتف فقط، ولا يوجد داخل هذه الصفحة." }),
+      el("p", { textContent: "لإلغاء توكن أو حذفه في أي وقت: في GitHub افتح Settings ← Developer settings ← Personal access tokens ← Fine-grained tokens، اختر التوكن، ثم Delete أو Revoke. التوكن الحالي له تاريخ انتهاء وسيتجدد قبله." }),
       inp,
       el("button", { className: "g big", textContent: "دخول", onclick: async () => {
         token = inp.value.trim();
