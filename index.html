@@ -81,6 +81,7 @@ async function loadAll() {
   await load("stories", { version: 1, stories: [] });
   await load("riddles", { riddles: [] });
   await load("weekly", { weekly: [] });
+  await load("config", { flags: { premium: false, family: false }, pricing: { launch_discount_pct: 75, premium_usd: 9, family_usd: 15 } });
   for (const [n, k] of [["stories", "stories_off"], ["riddles", "riddles_off"], ["weekly", "weekly_off"]]) {
     const d = files[n].data; const main = n; if (!d[k]) d[k] = []; if (!d[main]) d[main] = [];
   }
@@ -145,12 +146,12 @@ function render() {
   if (note) root.append(el("div", { className: "msg " + note.c, textContent: note.t }));
   if (editing) return editing.kind === "story" ? storyForm() : editing.kind === "riddle" ? riddleForm() : weeklyForm();
   const tabs = el("div", { className: "tabs" });
-  for (const [k, t] of [["stories", "قصص"], ["riddles", "ألغاز"], ["weekly", "تحديات"], ["voice", "أصوات"]]) {
+  for (const [k, t] of [["stories", "قصص"], ["riddles", "ألغاز"], ["weekly", "تحديات"], ["voice", "أصوات"], ["settings", "إعدادات"], ["stats", "إحصائيات"]]) {
     tabs.append(el("button", { className: tab === k ? "on" : "", textContent: t, onclick: () => { tab = k; note = null; render(); } }));
   }
   root.append(tabs);
   if (!files.stories) { root.append(el("div", { className: "msg info", textContent: "جارٍ التحميل..." })); loadAll().then(render).catch(authFail); return; }
-  if (tab === "stories") storiesView(); else if (tab === "riddles") riddlesView(); else if (tab === "weekly") weeklyView(); else voiceView();
+  if (tab === "stories") storiesView(); else if (tab === "riddles") riddlesView(); else if (tab === "weekly") weeklyView(); else if (tab === "settings") settingsView(); else if (tab === "stats") statsView(); else voiceView();
 }
 function authFail(e) {
   note = { c: "err", t: e.status === 401 || e.status === 403 ? "التوكن غير صالح أو انتهى. سجّل الخروج وأدخل توكن جديد." : "تعذر التحميل. تأكد من الإنترنت." };
@@ -330,6 +331,42 @@ function voiceView() {
       btn("نسخ قائمة المطلوب (JSON)", "g", async () => { await navigator.clipboard.writeText(JSON.stringify(miss.map(({ file, text }) => ({ file, text })), null, 1)); alert("تم النسخ"); }));
   }), out);
   root.append(el("p", { className: "small", textContent: "القائمة تُحفظ تلقائياً أيضاً في الملف packs/voice_needed.json في مستودع المحتوى." }));
+}
+function settingsView() {
+  const c = files.config.data; c.flags = c.flags || {}; c.pricing = c.pricing || {};
+  root.append(el("div", { className: "msg info", textContent: "تنبيه: هذه الصفحة تحفظ إعدادات للعرض فقط. الدفع والخصومات والاشتراكات الفعلية تتم فقط من Google Play Console، ولا شيء هنا يخصم مالاً أو يجمع بيانات." }));
+  const mk = (key, label) => { const cb = el("input", { type: "checkbox", checked: !!c.flags[key] }); cb.onchange = () => { c.flags[key] = cb.checked; }; return el("label", { style: "display:block;margin:10px 0" }, [cb, " " + label]); };
+  const num = (key, label) => { const i = el("input", { type: "number", min: 0, value: c.pricing[key] ?? "" }); i.oninput = () => { c.pricing[key] = i.value === "" ? null : Number(i.value); }; return el("div", {}, [el("label", { textContent: label }), i]); };
+  root.append(el("div", { className: "card" }, [
+    el("h3", { textContent: "مفاتيح الميزات المدفوعة" }),
+    mk("premium", "تفعيل ميزات Premium"), mk("family", "تفعيل ميزات Family"),
+    el("h3", { textContent: "إعدادات العرض (للعرض فقط)" }),
+    num("launch_discount_pct", "خصم الإطلاق %"), num("premium_usd", "سعر Premium بالدولار"), num("family_usd", "سعر Family بالدولار"),
+    btn("💾 حفظ", "g big", () => guarded(async () => {
+      c.updated = new Date().toISOString().slice(0, 10);
+      try { await put("config", "config"); note = { c: "ok", t: "تم الحفظ ✅ . يصل للتطبيق عند فتحه التالي." }; }
+      catch (e) { note = { c: "err", t: "تعذر الحفظ (" + e.message + ")" }; }
+    })),
+  ]));
+  root.append(el("p", { className: "small", textContent: "التطبيق الحالي لا يحتوي على ميزات مدفوعة بعد، فتشغيل المفتاح لا يغيّر شيئاً حتى تُضاف الميزات في نسخة لاحقة." }));
+}
+async function statsView() {
+  const out = el("div"); root.append(out);
+  out.append(el("div", { className: "msg info", textContent: "أرقام حقيقية من المستودعات فقط. التطبيق لا يرسل أي بيانات عن الأطفال ولا يستخدم تحليلات، لذلك لا يوجد عدد مستخدمين نشطين. هذا الرقم يأتي من Google Play Console بعد النشر." }));
+  const rows = [];
+  try {
+    for (const s of Object.keys(SUBJECTS)) { const j = await gh(`packs/bank_${s}.json`); if (j) rows.push(`${SUBJECTS[s]}: ${JSON.parse(b64d(j.content)).bank.length} سؤال`); }
+    const st = files.stories.data; rows.push(`القصص المنشورة: ${(st.stories || []).length}`);
+    const au = await gh("audio"); if (Array.isArray(au)) rows.push(`مقاطع صوتية: ${au.length}`);
+    const cm = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/commits?per_page=1`, { headers: { Authorization: "Bearer " + token } });
+    if (cm.ok) { const c = (await cm.json())[0]; rows.push(`آخر تحديث للمحتوى: ${c.commit.committer.date.slice(0, 16).replace("T", " ")}`); }
+    for (const kind of ["views", "clones"]) {
+      const r = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/traffic/${kind}`, { headers: { Authorization: "Bearer " + token } });
+      if (r.ok) { const j = await r.json(); rows.push(`${kind === "views" ? "زيارات المستودع" : "نسخ المستودع"} (14 يوماً): ${j.count} (${j.uniques} فريد)`); }
+      else rows.push(`${kind}: غير متاح بهذا التوكن`);
+    }
+  } catch (e) { rows.push("تعذر تحميل بعض الأرقام: " + e.message); }
+  out.append(el("pre", { textContent: rows.join("\n") }));
 }
 render();
 </script>
